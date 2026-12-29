@@ -252,7 +252,7 @@ def parse_title(full_title):
     return base_title, short_sub
 
 
-def write_book_md(title, author, book_md):
+def make_file_name(title, author):
     # handle special characters in title. Replace with ""
     # following are invalid chars in obsidian files
     # []:\/^|# and windows <>?"*
@@ -264,10 +264,16 @@ def write_book_md(title, author, book_md):
         print(
             f"Rewriting invalid {book_file_name} | {len(book_file_name)} | it has invalid characters"
         )
+        # use a dash for / so the words on each side don't run together
+        book_file_name = book_file_name.replace("/", "-")
         book_file_name = re.sub(r"[]\\\/\^\|#\[\?\*\<\>\":]", "", book_file_name)
         print(f"new non-invalid name is {book_file_name}")
-        return
 
+    return book_file_name
+
+
+def write_book_md(book_file_name, book_md):
+    # Return True if we wrote the note (or would have, in a dry run)
     print(f"Book file name is: {book_file_name}")
     book_path = Path(output_path, book_file_name)
     print("Book md file path: " + str(book_path))
@@ -275,9 +281,12 @@ def write_book_md(title, author, book_md):
     # before we write the file, let's check to make sure we don't overwrite something
     if book_path.is_file():
         print(f"Skipping duplicate {book_path} because file already exists.")
-    elif dry_run == False:
+        return False
+
+    if dry_run == False:
         with open(book_path, mode="w", encoding="UTF-8") as book_file:
             book_file.writelines(book_md)
+    return True
 
 
 def main():
@@ -364,7 +373,13 @@ def main():
             )
             return 1
 
-        for count, row in enumerate(reader):
+        written = 0
+        # list of (title, reason) for the summary at the end
+        skipped = []
+        # file name -> full title of the book that used it in this run
+        used_names = {}
+
+        for row in reader:
             # check that this row has the same number of fields as the header
             # had one row of bad data from goodreads
             # DictReader puts extra fields under a None key, and fills missing ones with None
@@ -372,6 +387,7 @@ def main():
                 print(
                     f"Something went wrong: row doesn't match the CSV header. We should skip {row['Title']}."
                 )
+                skipped.append((row["Title"], "row doesn't match the CSV header"))
                 continue
 
             # Build a dictionary RIGHT HERE that doesn't have spaces and pass it
@@ -430,8 +446,37 @@ def main():
                 title = base_title
 
             author = date_dict["Author"]
-            write_book_md(title, author, book_md)
-            print(f"We have written {count + 1} books.")
+            book_file_name = make_file_name(title, author)
+
+            # If a DIFFERENT book in this run already used the name, try the full subtitle
+            # The Mongoliad: Book One and The Mongoliad: Book Two both become The Mongoliad
+            # A second copy of the same book keeps the same name and gets skipped below
+            full_sub = full_title.partition(":")[2].strip()
+            name_key = book_file_name.casefold()
+            if full_sub and used_names.get(name_key, full_title) != full_title:
+                print(f"{book_file_name} is already used by another book. Adding subtitle.")
+                book_file_name = make_file_name(f"{base_title} - {full_sub}", author)
+                name_key = book_file_name.casefold()
+
+            if name_key in used_names:
+                print(f"Skipping {row['Title']} because {book_file_name} is already used.")
+                skipped.append((row["Title"], f"same file name as another book: {book_file_name}"))
+                continue
+            used_names[name_key] = full_title
+
+            if write_book_md(book_file_name, book_md):
+                written += 1
+            else:
+                skipped.append((row["Title"], f"file already exists: {book_file_name}"))
+
+    if dry_run:
+        print(f"Dry run: would have written {written} books.")
+    else:
+        print(f"We have written {written} books.")
+    if skipped:
+        print(f"Skipped {len(skipped)} books:")
+        for skipped_title, reason in skipped:
+            print(f"  {skipped_title} ({reason})")
 
 
 if __name__ == "__main__":

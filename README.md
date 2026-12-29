@@ -48,6 +48,8 @@ That allows me to take in the CSV export file from a Downloads folder, use the s
 
 The option for `--sub_len c` lets me take very long subtitles and decide which ones should be dropped from the output file names or included. You can also decide this with other values of sub_len.
 
+If two different books end up with the same file name because their subtitles were dropped, the later one gets its full subtitle in the file name. Second copies of the same book are skipped. The script lists everything it skipped at the end.
+
 The option to `--alias` populates the value of the frontmatter `aliases:` key with the short title name. This is great for Obsidian if you want the book to have the full title, but link to it by the short name.
 
 The final option is `--dry` which turns off the file write operations and just dumps output to the console.
