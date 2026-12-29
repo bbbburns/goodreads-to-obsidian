@@ -54,22 +54,28 @@ The option to `--alias` populates the value of the frontmatter `aliases:` key wi
 
 The final option is `--dry` which turns off the file write operations and just dumps output to the console.
 
+The script puts quotes around text values in the frontmatter, so a title with a colon or an ISBN with a leading zero survives in Obsidian. If you write your own `--template`, don't put quotes around the `$variables` in its frontmatter.
+
+Goodreads doesn't export the date you started a book. `date_start` is the date you added it, or blank if the book is on your `to-read` shelf or was added after you finished it.
+
 ### Obsidian Book Template
 
 This is a helpful template for your Obsidian if you are using Templater and want to merge what I have here with the Obsidian Book Search plugin. I copy this to my Templates directory as a file called BookTemplate.md. Then I setup Templater and the Obsidian Book Search plugin to use this template. NOTE: This template is DIFFERENT than the one the Python script uses. This template here is for Obsidian.
 
 ```
 ---
-tags: book, media
+tags:
+  - book
+  - media
 publish: false
-title: {{title}}
+title: "{{title}}"
 aliases:
 series_name: 
 series_num: 
 author: [{{author}}]
 status: 
-isbn: {{isbn10}}
-isbn13: {{isbn13}}
+isbn: "{{isbn10}}"
+isbn13: "{{isbn13}}"
 category: [{{category}}]
 rating:
 read_count:
@@ -91,6 +97,10 @@ modified:
 
 ## Review
 ```
+
+Keep the quotes around the title and the ISBNs. Without them, a title with a colon breaks all of the properties, and Obsidian treats an ISBN as a number and drops its leading zeros the next time you edit any property of the note.
+
+Also make sure the `isbn` property type in Obsidian is Text (click the icon beside `isbn`, then Property type). If it's Number, Obsidian blanks ISBNs that end in X.
 
 Note: I have changed this to flatten series_name and series_num to top-level keys. They're no longer nested under the now-deleted seres. If you've used a version of this prior to July 2025, you may have the old style nested property.
 
@@ -193,8 +203,17 @@ You could also use the `flatten-series.py` in the following manner:
 
 1. Make a backup of your Vault. You are about to run a script that could modify or delete LOTS of files really fast.
 2. Copy all of your book notes into some temporary directory. Let's assume it's called `tmp`.
-3. Install the python-frontmatter library with `pip install python-frontmatter`
-4. Run the flatten-series command. `python3 flatten-series.py`
+3. Run the flatten-series command. `python3 flatten-series.py`
   1. When prompted, specify the location of your `tmp` directory.
-5. Look at all the modified notes in your `tmp` directory.
-6. If you're happy with these notes, delete all of the book notes in your Obsidian vault (remember, you have a backup, right?) and copy in these new, modified files from `tmp`.
+4. Look at all the modified notes in your `tmp` directory.
+5. If you're happy with these notes, delete all of the book notes in your Obsidian vault (remember, you have a backup, right?) and copy in these new, modified files from `tmp`.
+
+## Repairing ISBNs
+
+Older versions of these scripts, and Obsidian itself, could damage the `isbn` property: a missing leading zero, a missing `X` at the end, or a completely different number. The ISBN-13 wasn't affected, and the right ISBN-10 can be worked out from it.
+
+1. Make a backup of your Vault, and try this on a copy of your book notes first.
+2. See what would change: `python3 repair-isbn.py /path/to/books`
+3. Make the changes: `python3 repair-isbn.py /path/to/books --write`
+
+It only changes the `isbn` line, and it never fills in an ISBN that is blank.
