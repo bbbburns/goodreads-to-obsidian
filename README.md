@@ -216,4 +216,4 @@ Older versions of these scripts, and Obsidian itself, could damage the `isbn` pr
 2. See what would change: `python3 repair-isbn.py /path/to/books`
 3. Make the changes: `python3 repair-isbn.py /path/to/books --write`
 
-It only changes the `isbn` line, and it never fills in an ISBN that is blank.
+It only changes the `isbn` and `isbn13` lines, and it never fills in an ISBN that is blank. It also puts quotes around the ISBNs, so Obsidian treats them as text.

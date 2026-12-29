@@ -7,7 +7,8 @@ The damage this can repair, using the book's ISBN-13 to work out the right ISBN-
   194175841X -> 194175841    X dropped (older csv-to-md.py)
   0316253014 -> 54089228     read as an octal number (older flatten-series.py)
 
-Only the isbn line changes. Correct values that Obsidian would damage later get quotes.
+Only the isbn and isbn13 lines change. Values that are all digits get quotes, so Obsidian
+sees text and not a number. It drops the leading zeros of numbers.
 Blank ISBNs stay blank, and any other mismatch is reported and left alone.
 """
 
@@ -19,6 +20,7 @@ from pathlib import Path
 FRONTMATTER = re.compile(r"---\r?\n.*?\n---[ \t]*(?=\r?\n|$)", re.DOTALL)
 ISBN_LINE = re.compile(r"^(isbn:[ \t]*)([^\r\n]*?)([ \t]*)(?=\r?$)", re.MULTILINE)
 ISBN13_LINE = re.compile(r"^isbn13:[ \t]*([^\r\n]*?)[ \t]*\r?$", re.MULTILINE)
+UNQUOTED_LINE = re.compile(r"^(isbn(?:13)?:[ \t]*)([0-9]+)(?=[ \t]*\r?$)", re.MULTILINE)
 
 
 def isbn10_from_13(isbn13):
@@ -63,16 +65,21 @@ def repair(text):
         return text, None
 
     if value == isbn10:
-        if raw != value or not re.fullmatch(r"0[0-9]+", value):
-            return text, None
-        reason = "needs quotes"
-    else:
-        reason = find_damage(value, isbn10)
-        if not reason:
-            return text, f"LEFT ALONE: {value} doesn't match {isbn10}, worked out from the ISBN-13"
+        return text, None
+    reason = find_damage(value, isbn10)
+    if not reason:
+        return text, f"LEFT ALONE: {value} doesn't match {isbn10}, worked out from the ISBN-13"
 
     new_text = text[: isbn.start(2)] + f'"{isbn10}"' + text[isbn.end(2) :]
     return new_text, f'{raw} -> "{isbn10}" ({reason})'
+
+
+def quote_isbns(text):
+    """Return the note text with quotes around isbn and isbn13 values that are all digits."""
+    front = FRONTMATTER.match(text)
+    if not front:
+        return text
+    return UNQUOTED_LINE.sub(r'\1"\2"', front.group()) + text[front.end() :]
 
 
 def main():
@@ -86,18 +93,22 @@ def main():
         print(f"Not a folder: {directory}")
         return 1
 
-    changed = 0
+    repaired = quoted = 0
     for path in sorted(directory.glob("*.md")):
         # bytes, so the line endings stay as they are
         text = path.read_bytes().decode("utf-8")
         new_text, message = repair(text)
         if message:
             print(f"{path.name}: {message}")
+        repaired += new_text != text
+        quoted_text = quote_isbns(new_text)
+        quoted += new_text == text and quoted_text != text
+        new_text = quoted_text
         if new_text != text:
-            changed += 1
             if args.write:
                 path.write_bytes(new_text.encode("utf-8"))
-    print(f"{'Changed' if args.write else 'Would change'} {changed} files.")
+    print(f"{'Changed' if args.write else 'Would change'} {repaired + quoted} files:")
+    print(f"  {repaired} with a wrong ISBN, {quoted} that only need quotes")
 
 
 if __name__ == "__main__":
