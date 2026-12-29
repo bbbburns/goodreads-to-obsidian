@@ -1,24 +1,32 @@
 # goodreads-to-obsidian
 Take a Goodreads CSV export and convert that into a series of markdown notes for Obsidian.
 
-## Is it done?
 This works for me. I think it's ready to use. You can find my [blog post about it for some more background](https://bbbburns.com/blog/2023/06/converting-from-goodreads-to-obsidian/).
+
+**Used this before December 2026?** Some of your ISBNs are probably wrong. See [Already used this? Check your notes](#already-used-this-check-your-notes).
+
+- [Who is this for?](#who-is-this-for)
+- [How do I do this?](#how-do-i-do-this)
+- [Running the python file](#running-the-python-file)
+- [Setting up Obsidian](#setting-up-obsidian)
+- [Already used this? Check your notes](#already-used-this-check-your-notes)
+- [Questions](#questions)
 
 ## Who is this for?
 For those who want to migrate all of their existing Goodreads book data to individual markdown files in Obsidian. Then you plan to stop adding new books to Goodreads.
 
 ## How do I do this?
-1. Optionally, prepare your Vault with a book template See the code snippet below for `Obsidian Book Template`
-2. Optionally, build a books dashboard with dataview. See the code snippet below for `Obsidian Library Dashboard`
+1. Optionally, prepare your Vault with a book template. See [Obsidian Book Template](#obsidian-book-template).
+2. Optionally, build a books dashboard with dataview. See [Obsidian Library Dashboard](#obsidian-library-dashboard).
 3. Login to Goodreads.
 4. Export your books to CSV under My Books (think of sample book format)
-6. Run `csv-to-md.py` 
-7. Take all of these .md files and copy them to your Obsidian vault. :tada:
-8. Add new books with this other great plugin [Obsidian Book Search](https://github.com/anpigon/obsidian-book-search-plugin)
+5. Run `csv-to-md.py`
+6. Take all of these .md files and copy them to your Obsidian vault. :tada:
+7. Add new books with this other great plugin [Obsidian Book Search](https://github.com/anpigon/obsidian-book-search-plugin)
 
-### Running the python file
+## Running the python file
 
-I wrote this with python 3.10. You will have better results if you use a similar or newer version.
+I wrote this with python 3.10. You will have better results if you use a similar or newer version. There's nothing else to install.
 
 Usage:
 
@@ -58,6 +66,8 @@ The script puts quotes around text values in the frontmatter, so a title with a 
 
 Goodreads doesn't export the date you started a book. `date_start` is the date you added it, or blank if the book is on your `to-read` shelf or was added after you finished it.
 
+## Setting up Obsidian
+
 ### Obsidian Book Template
 
 This is a helpful template for your Obsidian if you are using Templater and want to merge what I have here with the Obsidian Book Search plugin. I copy this to my Templates directory as a file called BookTemplate.md. Then I setup Templater and the Obsidian Book Search plugin to use this template. NOTE: This template is DIFFERENT than the one the Python script uses. This template here is for Obsidian.
@@ -68,7 +78,7 @@ tags:
   - book
   - media
 publish: false
-title: "{{title}}"
+title: <%=JSON.stringify(book.title || '')%>
 aliases:
 series_name: 
 series_num: 
@@ -98,28 +108,12 @@ modified:
 ## Review
 ```
 
-Keep the quotes around the title and the ISBNs. Without them, a title with a colon breaks all of the properties, and Obsidian treats an ISBN as a number and drops its leading zeros the next time you edit any property of the note.
+The title and the ISBNs are written that way on purpose:
 
-Also make sure the `isbn` property type in Obsidian is Text (click the icon beside `isbn`, then Property type). If it's Number, Obsidian blanks ISBNs that end in X.
+- **Title:** a colon or a double quote in a title would otherwise break all of the properties in the note.
+- **ISBNs:** without quotes, Obsidian treats an ISBN as a number and drops its leading zeros the next time you edit any property of the note.
 
-Note: I have changed this to flatten series_name and series_num to top-level keys. They're no longer nested under the now-deleted seres. If you've used a version of this prior to July 2025, you may have the old style nested property.
-
-Old:
-
-```
-series:
-  series_name:
-  series_num:
-```
-
-New:
-
-```
-series_name:
-series_num:
-```
-
-See the section on Flattening Frontmatter at the end.
+Also make sure the `isbn` and `isbn13` property types in Obsidian are Text (click the icon beside the property, then Property type). If `isbn` is a Number, Obsidian blanks ISBNs that end in X.
 
 ### Obsidian Library Dashboard
 
@@ -169,51 +163,78 @@ SORT status ASC, file.ctime DESC
 ```
 ````
 
-Note: If you still use nested properties for series, the `All Books` query would be as follows for series:
+## Already used this? Check your notes
+
+Older versions of these scripts, and the older Obsidian Book Template in this README, could damage your book notes. I found this in my own vault in December 2026: 275 of my book notes had a wrong ISBN. The scripts and the template are fixed now, but your existing notes need a repair.
+
+| What you see | Who it affects | How to fix it |
+|---|---|---|
+| ISBN is missing its leading zeros | Anyone. Obsidian does this when the ISBN has no quotes. | [Repair the ISBNs](#repair-the-isbns) |
+| ISBN is missing the X at the end | Anyone who ran `csv-to-md.py` | [Repair the ISBNs](#repair-the-isbns) |
+| ISBN is a completely different number | Anyone who ran `flatten-series.py` | [Repair the ISBNs](#repair-the-isbns) |
+| "Type mismatch, expected text" on an ISBN | Anyone | [Repair the ISBNs](#repair-the-isbns) |
+| Invalid properties on books with a colon in the title | Anyone who ran `csv-to-md.py` from July 2025 on, or used the Obsidian Book Template | Put quotes around the title: `title: "Badass: Making Users Awesome"` |
+| Tags show up as one tag, `book, media` | Anyone who ran `csv-to-md.py`, or used the Obsidian Book Template | Make it a list, as in the template above |
+| Series is nested under `series:` | Anyone who ran `csv-to-md.py` before July 2025 | [Flatten the series](#flatten-the-series) |
+
+If you only just imported and haven't changed your notes yet, it's easier to run the new `csv-to-md.py` again into an empty folder and replace them.
+
+If you use the Obsidian Book Template, update your copy too. Otherwise new books will have the same problems.
+
+If something doesn't look right, please [open an issue](https://github.com/bbbburns/goodreads-to-obsidian/issues).
+
+### Repair the ISBNs
+
+An ISBN-13 wasn't damaged by any of this, and the right ISBN-10 can be worked out from it. That's what `repair-isbn.py` does.
+
+1. Let Obsidian finish syncing, then close it.
+2. Make a backup of your Vault.
+3. See what would change. This doesn't write anything: `python3 repair-isbn.py /path/to/books`
+4. Make the changes: `python3 repair-isbn.py /path/to/books --write`
+
+It only changes the `isbn` and `isbn13` lines. It puts quotes around them, so Obsidian treats them as text. It never fills in an ISBN that is blank, and it lists any ISBN it can't explain and leaves that value alone.
+
+### Flatten the series
+
+Notes from before July 2025 have a nested series, which Obsidian doesn't support well:
+
+```
+series:
+  series_name:
+  series_num:
+```
+
+The new format is flat:
+
+```
+series_name:
+series_num:
+```
+
+To convert your old notes:
+
+1. Let Obsidian finish syncing, then close it.
+2. Make a backup of your Vault.
+3. Copy all of your book notes into some temporary directory.
+4. Run `python3 flatten-series.py` and enter the location of that directory. It only changes the series lines.
+5. Look at the modified notes. If you're happy with them, copy them back over the ones in your Vault.
+
+If you'd rather keep the nested properties, use this for series in the `All Books` query of the dashboard:
 
 ```
 series.series_name + " " + series.series_num as Series
 ```
 
-## Why would I want this?
+## Questions
+
+### Why would I want this?
 If you're planning to do all future book reviews in a private Obsidian vault, but have a bunch of book `read` data that you want to bring with you.
 
-## What happens to my data in Goodreads?
+### What happens to my data in Goodreads?
 Nothing, unless you choose to take some action. This is just a simple data converter.
 
-## What about new books that I read and log into Goodreads?
+### What about new books that I read and log into Goodreads?
 You could use another great plugin [Goodsidian](https://github.com/selfire1/goodsidian) to add new books directly to Obsidian. This script won't do that.
 
-## What if I want to keep using Goodreads?
+### What if I want to keep using Goodreads?
 Then this script is probably not for you. However, there are some solutions that do that! Like [Goodsidian](https://github.com/selfire1/goodsidian) - which takes updates from your feeds of active Goodreads use and puts those into Obsidian. That wasn't what I wanted!
-
-## Flattening Frontmatter
-
-If you've used a version of this before July 2025, you likely have nested frontmatter.
-
-```
-series:
-  series_name:
-  seres_num:
-```
-
-To convert your old notes, you can use a text editor such as VS Code to delete the `series:` and remove the spaces before `series_name` and `series_num` in every note.
-
-You could also use the `flatten-series.py` in the following manner:
-
-1. Make a backup of your Vault. You are about to run a script that could modify or delete LOTS of files really fast.
-2. Copy all of your book notes into some temporary directory. Let's assume it's called `tmp`.
-3. Run the flatten-series command. `python3 flatten-series.py`
-  1. When prompted, specify the location of your `tmp` directory.
-4. Look at all the modified notes in your `tmp` directory.
-5. If you're happy with these notes, delete all of the book notes in your Obsidian vault (remember, you have a backup, right?) and copy in these new, modified files from `tmp`.
-
-## Repairing ISBNs
-
-Older versions of these scripts, and Obsidian itself, could damage the `isbn` property: a missing leading zero, a missing `X` at the end, or a completely different number. The ISBN-13 wasn't affected, and the right ISBN-10 can be worked out from it.
-
-1. Make a backup of your Vault, and try this on a copy of your book notes first.
-2. See what would change: `python3 repair-isbn.py /path/to/books`
-3. Make the changes: `python3 repair-isbn.py /path/to/books --write`
-
-It only changes the `isbn` and `isbn13` lines, and it never fills in an ISBN that is blank. It also puts quotes around the ISBNs, so Obsidian treats them as text.
