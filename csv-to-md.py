@@ -22,7 +22,26 @@ import csv
 from string import Template
 import datetime
 import re
+import sys
 from pathlib import Path
+
+# Columns used by this script or by book.md.Template.
+# Goodreads exports can have others. We ignore those.
+REQUIRED_COLUMNS = {
+    "Title",
+    "Author",
+    "ISBN",
+    "ISBN13",
+    "Date Read",
+    "Date Added",
+    "My Review",
+    "Exclusive Shelf",
+    "My Rating",
+    "Read Count",
+    "Binding",
+    "Number of Pages",
+    "Year Published",
+}
 
 
 def remove_key_space(spaced_dict):
@@ -336,12 +355,22 @@ def main():
 
     with open(csv_path, newline="", encoding="UTF-8") as csv_file:
         reader = csv.DictReader(csv_file)
+
+        # make sure this is really a library export before we process any rows
+        missing = REQUIRED_COLUMNS - set(reader.fieldnames or [])
+        if missing:
+            print(
+                f"This doesn't look like a Goodreads library export. Missing columns: {', '.join(sorted(missing))}"
+            )
+            return 1
+
         for count, row in enumerate(reader):
-            # check count of columns in this row just to be SURE. 23?
+            # check that this row has the same number of fields as the header
             # had one row of bad data from goodreads
-            if len(row) != 23:
+            # DictReader puts extra fields under a None key, and fills missing ones with None
+            if None in row or None in row.values():
                 print(
-                    f"Something went wrong with the column count: Got {len(row)}, expected 23. We should skip {row['Title']}."
+                    f"Something went wrong: row doesn't match the CSV header. We should skip {row['Title']}."
                 )
                 continue
 
@@ -406,4 +435,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
