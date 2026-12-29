@@ -1,6 +1,6 @@
 # Author: Jason Burns
 # Purpose: Flatten nested YAML frontmatter (Obsidian Properties)
- 
+
 """
 Given a folder of markdown files with YAML frontmatter in this format:
 ---
@@ -12,66 +12,67 @@ series:
 Modify the folder of files in place so the frontmatter is flattened to:
 
 ---
-series_name: "Name Value 1"
+series_name: "Name Value"
 series_num: 1
 ---
- 
+
 Retain series_name and series_num values.
 
 BIG WARNING!!
 
-This will modify all of your markdown files in the folder.
+This will modify the markdown files in the folder.
 Please make sure all the book files are in a single folder, with no other files in that folder.
 
-This will rewrite all of the frontmatter in every book note with the python-frontmatter module.
-
-Any string values will have their quotes removed.
-Any single-line lists in [] will be converted to multi-line with -
-Any empty values will be written as null.
-
+Only the series lines change. This edits the text and doesn't use a YAML library, because
+rewriting all of the frontmatter with one turned some ISBNs into different numbers.
 """
 
-import os
-import frontmatter
+import re
+from pathlib import Path
 
-def load_markdown_file(file_path):
-    """Load a markdown file and return its frontmatter and content."""
-    print(f'Working on file {file_path}')
-    if (frontmatter.check(file_path)):
-        post = frontmatter.load(file_path)
-        print('Grabbing Metadata')
-        print(post.metadata)
-    else:
-        print(f'Skipping. No frontmatter in {file_path}.')
-        post = False
-    return post
+FRONTMATTER = re.compile(r"---\r?\n.*?\n---[ \t]*(?=\r?\n|$)", re.DOTALL)
+# a bare "series:" line and the indented lines below it
+SERIES_BLOCK = re.compile(r"^series:[ \t]*\r?\n((?:[ \t]+\S.*\n)+)", re.MULTILINE)
 
-def flatten_series(post):
-    """Flatten the series structure in the frontmatter."""
-    if 'series' in post:
-        series = post['series']
-        post['series_name'] = series.get('series_name')
-        post['series_num'] = series.get('series_num')
-        del post['series']  # Remove the original series key
 
-def save_markdown_file(file_path, post):
-    """Save the modified frontmatter back to the markdown file."""
-    with open(file_path, 'wb') as f:
-        frontmatter.dump(post, f, sort_keys=False)
+def flatten_series(text):
+    """Return the note text with a flat series, and a problem description (or None)."""
+    match = FRONTMATTER.match(text)
+    if not match:
+        return text, "no frontmatter"
+    front = match.group()
+    if not re.search(r"^series:", front, re.MULTILINE):
+        return text, None
+
+    block = SERIES_BLOCK.search(front)
+    if not block:
+        return text, "series: isn't in the nested format"
+    lines = [line.lstrip() for line in block.group(1).splitlines(keepends=True)]
+    keys = [line.partition(":")[0] for line in lines]
+    if sorted(keys) != ["series_name", "series_num"]:
+        return text, "series: has unexpected lines below it"
+    if re.search(r"^series_(name|num):", front, re.MULTILINE):
+        return text, "already has a flat series_name or series_num as well"
+
+    front = front[: block.start()] + "".join(lines) + front[block.end() :]
+    return front + text[match.end() :], None
+
 
 def process_markdown_files(directory):
     """Process all markdown files in the specified directory."""
-    for filename in os.listdir(directory):
-        if filename.endswith('.md'):
-            file_path = os.path.join(directory, filename)
-            post = load_markdown_file(file_path)
-            if (post):
-                print(f'Post before flattening is:')
-                print(frontmatter.dumps(post, sort_keys=False))
-                flatten_series(post)
-                print(f'Post after flattening is:')
-                print(frontmatter.dumps(post, sort_keys=False))
-                save_markdown_file(file_path, post)
+    changed = 0
+    for path in sorted(Path(directory).glob("*.md")):
+        # bytes, so the line endings stay as they are
+        text = path.read_bytes().decode("utf-8")
+        new_text, problem = flatten_series(text)
+        if problem:
+            print(f"Skipping {path.name}: {problem}")
+        elif new_text != text:
+            path.write_bytes(new_text.encode("utf-8"))
+            print(f"Flattened {path.name}")
+            changed += 1
+    print(f"Changed {changed} files.")
+
 
 if __name__ == "__main__":
     # Specify the directory containing markdown files

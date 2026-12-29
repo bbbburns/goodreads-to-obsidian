@@ -19,6 +19,7 @@
 
 import argparse
 import csv
+import json
 from string import Template
 import datetime
 import re
@@ -41,6 +42,22 @@ REQUIRED_COLUMNS = {
     "Binding",
     "Number of Pages",
     "Year Published",
+}
+
+# Frontmatter values Obsidian should see as numbers or dates.
+# Everything else is text and gets quotes. Without them, Obsidian drops the
+# leading zeros of an ISBN, and a title with a colon breaks all the properties.
+UNQUOTED_KEYS = {
+    "MyRating",
+    "AverageRating",
+    "ReadCount",
+    "OwnedCopies",
+    "NumberofPages",
+    "YearPublished",
+    "OriginalPublicationYear",
+    "DateRead",
+    "DateAdded",
+    "DateStart",
 }
 
 
@@ -78,13 +95,14 @@ def format_dates(slash_dict):
 
 
 def fix_isbn(isbn_dict):
-    # Strip out any non-digit values from the ISBN numbers
+    # Strip out anything that isn't part of the ISBN numbers
     # I could validate the count or checksum, but assume goodreads does
     # TODO same problem as above - doing the same thing twice
     if isbn_dict["ISBN"]:
         # print("ISBN 10 value found " + isbn_dict['ISBN'])
         # Join all the digit values. Ignore spaces, dashes, whatever
-        isbn10 = "".join(filter(str.isdigit, isbn_dict["ISBN"]))
+        # The last character of an ISBN 10 can be an X, so keep that too
+        isbn10 = "".join(re.findall(r"\d|X(?=\W*$)", isbn_dict["ISBN"].upper()))
         # print("Digits in ISBN10 " + isbn10)
         isbn_dict["ISBN"] = isbn10
 
@@ -97,10 +115,37 @@ def fix_isbn(isbn_dict):
     return isbn_dict
 
 
+def get_start_date(book_dict):
+    # Goodreads doesn't export a start date, so Date Added is our best guess
+    # It's a bad guess if the book isn't started, or was added after it was read
+    date_read = book_dict["DateRead"]
+    date_added = book_dict["DateAdded"]
+    if book_dict["ExclusiveShelf"] == "to-read":
+        return ""
+    if date_read and date_added and date_added > date_read:
+        return ""
+    return date_added
+
+
+def quote_yaml(key, value):
+    # Quote text for use in frontmatter. A JSON string is also a valid YAML string.
+    if value == "" or key in UNQUOTED_KEYS:
+        return value
+    if key == "SeriesNum" and re.fullmatch(r"(0|[1-9]\d*)(\.\d+)?", value):
+        return value
+    quoted = json.dumps(value, ensure_ascii=False)
+    # Obsidian wants aliases to be a list, even if there's only one
+    return f"[{quoted}]" if key == "BaseTitle" else quoted
+
+
 # Replace the text in template with Template safe_substitute
 def format_note(book_dict, template_string):
-    template = Template(template_string)
-    book_md = template.safe_substitute(**book_dict)
+    # The frontmatter needs quoted values, but the rest of the note doesn't
+    match = re.match(r"---\r?\n.*?\n---[ \t]*(\r?\n|$)", template_string, re.DOTALL)
+    split = match.end() if match else 0
+    quoted_dict = {key: quote_yaml(key, value) for key, value in book_dict.items()}
+    book_md = Template(template_string[:split]).safe_substitute(quoted_dict)
+    book_md += Template(template_string[split:]).safe_substitute(book_dict)
     print("This is what your Markdown will look like")
     print(book_md)
     return book_md
@@ -120,40 +165,16 @@ def parse_series(title):
     series = ""
     series_num = ""
 
-    # normal: Title (Name, #1)
-    match_normal = re.search(r"(.*) \((.*),.*#(.*)\)", title)
+    # number: Title (Name, #1) or Title (Name #1)
+    # also Title (Name1, #1; Name2, #2) - but take Name1 only
+    match_num = re.search(r"(.*\S)\s+\((.+?),? #([^;)]+)(?:;.*)?\)", title)
 
-    # space: Title (Name #1)
-    match_space = re.search(r"(.*) \((.*) #(.*)\)", title)
+    # vol: Title (Series, Vol. 1) or Title (Series, Vol. 3, Book 3)
+    match_vol = re.search(r"(.*\S)\s+\((.*), Vol\. ([^,)]+)", title)
 
-    # vol: Title (Series, Vol. 1)
-    match_vol = re.search(r"(.*) \((.*),.*Vol. (.*),", title)
-
-    # comp:  Title (Name1, #1; Name 2, #2) - but take name1 only
-    match_comp = re.search(r"(.*) \((.*),.*#(.*);", title)
-
-    if match_comp:
-        # Have to match this first, because it's a subset of normal
-        # print(f"COMPLEX TITLE FOUND: {title}")
-        title = match_comp.group(1)
-        series = match_comp.group(2)
-        series_num = match_comp.group(3)
-    elif match_normal:
-        # have to match this AFTER comp
-        # print("This title is a normal series in book")
-        title = match_normal.group(1)
-        series = match_normal.group(2)
-        series_num = match_normal.group(3)
-    elif match_space:
-        # print("This title is a spaced series")
-        title = match_space.group(1)
-        series = match_space.group(2)
-        series_num = match_space.group(3)
-    elif match_vol:
-        # print("This title is a vol series")
-        title = match_vol.group(1)
-        series = match_vol.group(2)
-        series_num = match_vol.group(3)
+    match = match_num or match_vol
+    if match:
+        title, series, series_num = match.groups()
     # else:
     # print("I don't think this is a series")
 
@@ -291,7 +312,7 @@ def write_book_md(book_file_name, book_md):
 
 def main():
     global template_path
-    template_path = "book.md.Template"
+    template_path = Path(__file__).resolve().parent / "book.md.Template"
     # csv_path = "example/goodreads_export_example.csv"
     global output_path
     output_path = ""
@@ -357,6 +378,9 @@ def main():
         print("Alias set to true. Adding frontmatter alias if a subtitle exists.")
         alias = True
 
+    if output_path and not dry_run:
+        Path(output_path).mkdir(parents=True, exist_ok=True)
+
     # read in the default or specified template
     with open(template_path, newline="", encoding="UTF-8") as template_file:
         template_string = template_file.read()
@@ -399,6 +423,7 @@ def main():
 
             # handle the formatting of dates from 2020/02/27 to 2020-02-27
             date_dict = format_dates(isbn_dict)
+            date_dict["DateStart"] = get_start_date(date_dict)
 
             # convert series title to vals
             series_tuple = parse_series(date_dict["Title"])
@@ -408,11 +433,11 @@ def main():
             date_dict["Series"] = series_tuple[1]
             date_dict["SeriesNum"] = series_tuple[2]
 
-            # TODO - convert <br/> to \n in the MyReview text
+            # convert <br/> to \n in the MyReview text
             review_text = date_dict["MyReview"]
-            if review_text and re.search(r"<br/>", review_text):
+            if review_text and re.search(r"<br\s*/?>", review_text, re.IGNORECASE):
                 print(f"The text matched <br/> \n {review_text}")
-                fixed_text = re.sub(r"<br/>", "\n", review_text)
+                fixed_text = re.sub(r"<br\s*/?>", "\n", review_text, flags=re.IGNORECASE)
                 print(f"The new fixed review is:\n {fixed_text}")
                 date_dict["MyReview"] = fixed_text
 
