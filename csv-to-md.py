@@ -337,11 +337,11 @@ def main():
     with open(csv_path, newline="", encoding="UTF-8") as csv_file:
         reader = csv.DictReader(csv_file)
         for count, row in enumerate(reader):
-            # check count of columns in this row just to be SURE. 24?
+            # check count of columns in this row just to be SURE. 23?
             # had one row of bad data from goodreads
-            if len(row) != 24:
+            if len(row) != 23:
                 print(
-                    f"Something went wrong with the column count: Got {len(row)}, expected 24. We should skip {row['Title']}."
+                    f"Something went wrong with the column count: Got {len(row)}, expected 23. We should skip {row['Title']}."
                 )
                 continue
 
